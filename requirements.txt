@@ -11,3 +11,4 @@ threadpoolctl==3.8.0
 tzdata==2026.6
 xgboost==3.4.1
 tqdm
+torch
