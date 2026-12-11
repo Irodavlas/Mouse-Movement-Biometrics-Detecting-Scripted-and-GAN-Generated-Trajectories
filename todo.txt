@@ -9,5 +9,14 @@ Generate also bots trajectories
 Then train the clsasifier again with me as positive class and other users & bots as negative.
 
 Some issues with the above:
-- Screen resolution different locally (HOW DO I FIX?)
+- Screen resolution different locally (HOW DO I FIX?), prob adding a distance metric from dx and dy
 - time differences: fixed by using dt (time difference between steps)
+
+
+
+NEXT:
+Record some good sessions 
+
+THen train, add bots 
+Thinl of evaluations and choose a better threshold how we saw during lesson
+And demo for live use

@@ -1,0 +1,25 @@
+
+echo $XDG_SESSION_TYPE     # must print: x11
+
+# ── 2. INSTALL (once, from the project root) ────────────
+sudo apt install python3-venv python3-dev build-essential
+source env/bin/activate
+pip install pynput python-xlib pandas numpy
+
+# ── 3. RECORD ───────────────────────────────────────────
+source env/bin/activate
+python src/record/record_session.py --user-id user1
+
+#   Pause / resume : Ctrl+Alt+P
+#   Backup pause   : pkill -USR1 -f record_session.py   (other terminal)
+#   Stop and save  : Ctrl+C
+
+# ── 4. CHECK ────────────────────────────────────────────
+python src/record/check_session.py data/raw/local      # DD should be 0
+
+# ── 5. PROCESS ──────────────────────────────────────────
+python src/process/process_balabit.py --raw-root data/raw/local \
+    --out data/processed/local_actions.csv
+
+
+
