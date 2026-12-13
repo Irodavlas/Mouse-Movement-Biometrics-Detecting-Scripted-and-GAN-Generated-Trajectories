@@ -83,7 +83,8 @@ function spawn() {
   const d = rand(CFG.min_size, CFG.max_size), r = d / 2;
   const W = innerWidth, H = innerHeight, m = r + 16;
   const x0 = m, x1 = W - m, y0 = m + 40, y1 = H - m;
-  const dMin = r + 40, dMax = Math.hypot(W, H) * 0.9;
+  const dMin = Math.max(r + 40, CFG.min_dist ?? 180);
+  const dMax = Math.max(dMin + 1, Math.hypot(W, H) * 0.9);
   const ok = (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
   let t = null;
   for (let i = 0; i < 80 && !t; i++) {  // log-uniform distance, uniform angle

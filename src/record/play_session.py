@@ -136,6 +136,8 @@ def main() -> None:
     ap.add_argument("--min-size", type=int, default=28, help="smallest target diameter, CSS px")
     ap.add_argument("--max-size", type=int, default=96, help="largest target diameter, CSS px")
     ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument("--min-dist", type=int, default=180,
+                help="minimum distance between consecutive targets in CSS px")
     args, extra = ap.parse_known_args()
 
     folder = args.out_dir / "training_files" / args.user_id
@@ -160,7 +162,7 @@ def main() -> None:
 
     ctrl = Controller(proc, folder / f"tasks_{args.session_id}.jsonl")
     cfg = {"total": args.tasks, "move_ratio": args.move_ratio, "dwell_ms": args.dwell,
-           "min_size": args.min_size, "max_size": args.max_size}
+       "min_size": args.min_size, "max_size": args.max_size, "min_dist": args.min_dist}
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(ctrl, cfg, meta_path, folder))
     httpd.daemon_threads = True
     url = f"http://127.0.0.1:{httpd.server_port}/"
