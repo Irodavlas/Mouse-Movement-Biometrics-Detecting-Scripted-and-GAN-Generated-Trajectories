@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mouse session</title>
+<style>
+:root{--bg:#1b1d22;--fg:#e9e6df;--dim:#8d9099;--click:#f2a541;--move:#5ec4b6;--bad:#e5586b}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:17px/1.5 "Atkinson Hyperlegible","Segoe UI",system-ui,sans-serif;overflow:hidden;user-select:none}
+#bar{position:fixed;top:0;left:0;height:4px;width:0;background:var(--move)}
+#hud{position:fixed;top:14px;left:18px;color:var(--dim);font-size:14px}
+#target{position:fixed;border-radius:50%;display:none}
+#target.click{background:var(--click);box-shadow:0 0 0 5px rgba(242,165,65,.25)}
+#target.move{border:3px dashed var(--move)}
+#target .fill{position:absolute;inset:0;border-radius:50%;background:var(--move);opacity:.5;transform:scale(0)}
+#target.dwell .fill{animation:fill var(--dwell) linear forwards}
+@keyframes fill{to{transform:scale(1)}}
+.ripple{position:fixed;width:30px;height:30px;margin:-15px 0 0 -15px;border:2px solid var(--bad);border-radius:50%;pointer-events:none;animation:rip .35s ease-out forwards}
+@keyframes rip{to{transform:scale(2);opacity:0}}
+#ov{position:fixed;inset:0;z-index:5;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px}
+#ov h1{font-size:34px;margin:0 0 14px;font-weight:700}
+#ov p{margin:6px 0;max-width:34em}
+kbd{border:1px solid var(--dim);border-radius:4px;padding:1px 7px;font:inherit;font-size:.9em}
+</style>
+</head>
+<body>
+<div id="bar"></div>
+<div id="hud"></div>
+<div id="target"><div class="fill"></div></div>
+<div id="ov"><h1 id="ov-t"></h1><div id="ov-b"></div></div>
+<script>
+(async () => {
+const CFG = await (await fetch('/api/config')).json();
+const $ = id => document.getElementById(id);
+const rand = (a, b) => a + Math.random() * (b - a);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const now = () => Date.now() / 1000;
+const api = (p, body) => fetch('/api/' + p, {method: 'POST', body: JSON.stringify(body || {}), keepalive: true})
+  .then(r => r.json()).catch(() => null);
+const win = () => ({sx: screenX, sy: screenY, w: innerWidth, h: innerHeight, dpr: devicePixelRatio});
+const tgtEl = $('target');
+let state = 'idle', busy = false, done = 0, task = null, pos = null, armAt = 0, dwellT = null, intr = null;
+
+function overlay(title, lines) {
+  $('ov').style.display = 'flex';
+  $('ov-t').textContent = title;
+  $('ov-b').innerHTML = lines.map(l => `<p>${l}</p>`).join('');
+}
+const INTRO = [
+  '<b style="color:var(--click)">Click</b> the amber dots with the left button. Click cleanly, don\'t drag.',
+  '<b style="color:var(--move)">Move</b> onto the dashed rings and rest there until they fill. After a ring there is a brief break; move the mouse to carry on.',
+  'Each target appears relative to your cursor, so just keep flowing and move the way you normally do.',
+  `${CFG.total} targets. <kbd>P</kbd> pauses (recording pauses too); leaving fullscreen or switching window also pauses.`,
+  'Press <kbd>Space</kbd> to start.'];
+overlay('Mouse session', INTRO);
+
+async function begin() {
+  if (busy || state === 'running' || state === 'done') return;
+  busy = true;
+  try {
+    if (!document.fullscreenElement) await document.documentElement.requestFullscreen().catch(() => {});
+    await sleep(400);
+    await api('resume');
+    api('log', {event: 'resume', t: now(), win: win()});
+    state = 'running'; pos = null; task = null;
+    armAt = performance.now() + 350;  // let the recorder wake up before the first move
+    $('ov').style.display = 'none';
+    $('hud').textContent = 'Move the mouse to begin';
+  } finally { busy = false; }
+}
+
+function pause(why) {
+  if (state === 'resting') { intr = why; return; }  // applied once the rest cycle ends
+  if (state !== 'running') return;
+  state = 'paused'; clearTimeout(dwellT); dwellT = null; task = null;
+  tgtEl.style.display = 'none';
+  api('pause'); api('log', {event: 'pause', t: now(), why});
+  overlay('Paused', [`Recording is off (${why}).`, 'Press <kbd>Space</kbd> to resume.']);
+}
+
+function spawn() {
+  const type = Math.random() < CFG.move_ratio ? 'move' : 'click';
+  const d = rand(CFG.min_size, CFG.max_size), r = d / 2;
+  const W = innerWidth, H = innerHeight, m = r + 16;
+  const x0 = m, x1 = W - m, y0 = m + 40, y1 = H - m;
+  const dMin = r + 40, dMax = Math.hypot(W, H) * 0.9;
+  const ok = (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+  let t = null;
+  for (let i = 0; i < 80 && !t; i++) {  // log-uniform distance, uniform angle
+    const dist = Math.exp(rand(Math.log(dMin), Math.log(dMax))), a = rand(0, 2 * Math.PI);
+    const x = pos.x + dist * Math.cos(a), y = pos.y + dist * Math.sin(a);
+    if (ok(x, y)) t = {x, y};
+  }
+  for (let i = 0; i < 200 && !t; i++) {
+    const x = rand(x0, x1), y = rand(y0, y1);
+    if (Math.hypot(x - pos.x, y - pos.y) >= dMin) t = {x, y};
+  }
+  if (!t) t = {x: Math.min(Math.max(W - pos.x, x0), x1), y: Math.min(Math.max(H - pos.y, y0), y1)};
+  task = {i: done + 1, type, x: t.x, y: t.y, r, from: {x: pos.x, y: pos.y}, t0: now(), misses: []};
+  Object.assign(tgtEl.style, {display: 'block', width: d + 'px', height: d + 'px',
+    left: (t.x - r) + 'px', top: (t.y - r) + 'px'});
+  tgtEl.className = type;
+  tgtEl.style.setProperty('--dwell', CFG.dwell_ms + 'ms');
+  $('hud').textContent = `${task.i} / ${CFG.total}  ${type === 'click' ? 'click' : 'move'}`;
+}
+
+async function complete() {
+  clearTimeout(dwellT); dwellT = null; tgtEl.classList.remove('dwell');
+  api('log', {event: 'task', ...task, t1: now(), win: win()});
+  const wasMove = task.type === 'move';
+  done++;
+  $('bar').style.width = (100 * done / CFG.total) + '%';
+  if (done >= CFG.total) return finish();
+  if (!wasMove) return spawn();
+  // process_balabit.py only yields an MM action when a part file ends in moves
+  // (or after a >10 s gap), so close the part here: pause, then resume.
+  state = 'resting'; task = null; tgtEl.style.display = 'none';
+  $('hud').textContent = 'rest';
+  await api('pause');
+  await sleep(450);  // the recorder polls every 0.2 s; two toggles inside one poll would cancel out
+  await api('resume');
+  state = 'running'; pos = null; armAt = performance.now() + 350;
+  $('hud').textContent = 'Move the mouse to continue';
+  if (intr) { const w = intr; intr = null; await sleep(450); pause(w); }
+}
+
+async function finish() {
+  state = 'done'; task = null; tgtEl.style.display = 'none';
+  overlay('Saving…', []);
+  await api('pause'); await sleep(400);  // nothing after this point should be recorded
+  if (document.fullscreenElement) document.exitFullscreen();
+  const r = await api('finish');
+  overlay('Session saved', [r && r.folder ? `${r.rows} rows in ${r.folder}` : 'Check the terminal for details.',
+    'You can close this tab.']);
+}
+
+function miss(e) {
+  task.misses.push({t: now(), x: e.clientX, y: e.clientY});
+  const rp = document.createElement('div');
+  rp.className = 'ripple'; rp.style.left = e.clientX + 'px'; rp.style.top = e.clientY + 'px';
+  document.body.appendChild(rp); setTimeout(() => rp.remove(), 400);
+}
+
+addEventListener('mousemove', e => {
+  if (state !== 'running' || performance.now() < armAt) return;
+  pos = {x: e.clientX, y: e.clientY};
+  if (!task) { spawn(); return; }
+  if (task.type !== 'move') return;
+  const inside = Math.hypot(pos.x - task.x, pos.y - task.y) <= task.r;
+  if (inside && !dwellT) { tgtEl.classList.add('dwell'); dwellT = setTimeout(complete, CFG.dwell_ms); }
+  else if (!inside && dwellT) { clearTimeout(dwellT); dwellT = null; tgtEl.classList.remove('dwell'); }
+});
+addEventListener('click', e => {
+  if (state !== 'running' || !task || e.button !== 0 || performance.now() < armAt) return;
+  pos = {x: e.clientX, y: e.clientY};
+  if (task.type === 'click' && Math.hypot(pos.x - task.x, pos.y - task.y) <= task.r) complete();
+  else miss(e);
+});
+addEventListener('keydown', e => {
+  if (e.code === 'Space') { e.preventDefault(); if (state === 'idle' || state === 'paused') begin(); }
+  else if (e.code === 'KeyP') pause('manual');
+});
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) pause('left fullscreen'); });
+addEventListener('blur', () => pause('window lost focus'));
+addEventListener('pagehide', () => { if (state === 'running') navigator.sendBeacon('/api/pause', '{}'); });
+document.addEventListener('contextmenu', e => e.preventDefault());
+})();
+</script>
+</body>
+</html>
